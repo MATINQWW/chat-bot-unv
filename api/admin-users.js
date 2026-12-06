@@ -23,12 +23,36 @@ function emailOf(v) { return typeof v === 'string' ? v.trim().toLowerCase() : ''
 function validEmail(v) { return v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
 function hashPassword(password) { const salt = crypto.randomBytes(16); return 'scrypt$' + salt.toString('hex') + '$' + crypto.scryptSync(password, salt, 64).toString('hex'); }
 
-function inferRoleCode(b) {
-  if (typeof b.roleCode === 'string' && DB_ROLES.includes(b.roleCode)) return b.roleCode;
-  const views = Array.isArray(b.views) ? b.views : [];
-  if (views.includes('knowledge') && !views.includes('requests') && !views.includes('tokens')) return 'knowledge_editor';
-  if (views.includes('requests') && !views.includes('tokens') && !views.includes('knowledge')) return 'counselor';
-  return 'admin';
+const VIEW_TO_PERMS = {
+  dashboard: ['dashboard.view', 'reports.view'],
+  requests: ['requests.view', 'leads.view', 'leads.view_phone', 'feedback.view'],
+  tokens: ['usage.view'],
+  knowledge: ['knowledge.view', 'knowledge.create', 'knowledge.edit', 'knowledge.publish'],
+  audit: ['audit.view'],
+  settings: ['settings.view'],
+};
+async function syncCustomUserViews(conn, userId, views) {
+  const cleanViews = [...new Set((Array.isArray(views) ? views : []).filter(v => VIEWS.includes(v)))];
+  if (!cleanViews.length) return false;
+  const roleCode = 'custom_u_' + userId;
+  await conn.execute(
+    `INSERT INTO roles (code, name_fa, description, is_system) VALUES (?, 'ادمین', 'دسترسی اختصاصی انتخاب‌شده از پنل', 0)
+     ON DUPLICATE KEY UPDATE name_fa = VALUES(name_fa)`,
+    [roleCode]
+  );
+  const [[roleRow]] = await conn.execute('SELECT id FROM roles WHERE code = ? LIMIT 1', [roleCode]);
+  const roleId = roleRow.id;
+  await conn.execute('DELETE FROM role_permissions WHERE role_id = ?', [roleId]);
+  const permCodes = [...new Set([].concat(...cleanViews.map(v => VIEW_TO_PERMS[v] || [])))];
+  if (permCodes.length) {
+    await conn.query(
+      `INSERT IGNORE INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code IN (?)`,
+      [roleId, permCodes]
+    );
+  }
+  await conn.execute('DELETE FROM admin_user_roles WHERE admin_user_id = ?', [userId]);
+  await conn.execute('INSERT INTO admin_user_roles (admin_user_id, role_id) VALUES (?, ?)', [userId, roleId]);
+  return true;
 }
 
 function makeUsername(email, rawUsername) {
@@ -116,8 +140,8 @@ function createHandler(deps = {}) {
       if (req.method === 'POST') {
         const name = typeof b.name === 'string' ? b.name.trim().slice(0, 80) : '';
         const password = typeof b.password === 'string' ? b.password : '';
-        const roleCode = inferRoleCode(b);
-        if (!name || password.length < 12 || password.length > 1024) {
+        const views = Array.isArray(b.views) ? [...new Set(b.views.filter(v => VIEWS.includes(v)))] : [];
+        if (!name || password.length < 12 || password.length > 1024 || !views.length) {
           return res.status(400).json({ error: 'invalid_admin_data' });
         }
         let username = makeUsername(email, b.username);
@@ -139,18 +163,14 @@ function createHandler(deps = {}) {
             [username, email, name, hash]
           );
           const newId = Number(ins.insertId);
-          const [rIns] = await conn.execute(
-            `INSERT INTO admin_user_roles (admin_user_id, role_id) SELECT ?, id FROM roles WHERE code = ?`,
-            [newId, roleCode]
-          );
-          if (!rIns.affectedRows) { await conn.rollback(); return res.status(400).json({ error: 'invalid_admin_data' }); }
+          await syncCustomUserViews(conn, newId, views);
           await audit(conn, {
             actorId, actorLabel, sessionId, ipHash: ipH, ua,
             action: 'admin.user.create', targetType: 'admin_user', targetId: newId,
-            details: { username, email, role: roleCode },
+            details: { username, email, views },
           });
           await conn.commit();
-          return res.status(201).json({ ok: true, admin: { id: newId, key: 'admin:' + newId, username, email, name, roleCode, active: true } });
+          return res.status(201).json({ ok: true, admin: { id: newId, key: 'admin:' + newId, username, email, name, views, active: true } });
         } catch (e) {
           await conn.rollback().catch(() => {});
           if (e && e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'email_exists' });
@@ -210,9 +230,10 @@ function createHandler(deps = {}) {
           [nextName, nextStatus, nextStatus, nextStatus, nextStatus, nextStatus, target.id]
         );
 
-        if (typeof b.roleCode === 'string' && DB_ROLES.includes(b.roleCode)) {
-          await conn.execute('DELETE FROM admin_user_roles WHERE admin_user_id = ?', [target.id]);
-          await conn.execute('INSERT INTO admin_user_roles (admin_user_id, role_id) SELECT ?, id FROM roles WHERE code = ?', [target.id, b.roleCode]);
+        if (Array.isArray(b.views)) {
+          const cleanV = [...new Set(b.views.filter(v => VIEWS.includes(v)))];
+          if (!cleanV.length) { await conn.rollback(); return res.status(400).json({ error: 'invalid_admin_data' }); }
+          await syncCustomUserViews(conn, target.id, cleanV);
         }
 
         if (revoke) {

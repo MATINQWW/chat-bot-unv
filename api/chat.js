@@ -284,7 +284,7 @@ module.exports = async (req, res) => {
     if (!att && (firstTurn || !info.deictic)) {
       const faq = faqAnswer(question);
       if (faq) {
-        await report.record(kv, { info, source: 'faq', chunks: faq.id ? [faq.id] : [] });
+        await report.record(kv, { info, source: 'faq', chunks: faq.id ? [faq.id] : [], reply: faq.answer });
         await recordTokenUsage({ provider: 'faq', model: 'faq', intentMode: intent.mode, promptTokens: 0, completionTokens: 0, cachedTokens: Math.ceil((question.length + faq.answer.length) / 3), latencyMs: 0, httpStatus: 200 });
         return res.status(200).json({ reply: faq.answer, sig: safeSign(faq.answer), cid: '', cached: 'faq', lead: offerLead(faq.answer, intent.mode) });
       }
@@ -303,7 +303,7 @@ module.exports = async (req, res) => {
       const hit = await L.lookup(info);
       if (hit) {
         await L.recordHit(info, hit);
-        await report.record(kv, { info, source: 'memory' });
+        await report.record(kv, { info, source: 'memory', reply: hit.answer });
         await recordTokenUsage({ provider: 'memory', model: hit.via || 'memory', intentMode: intent.mode, promptTokens: 0, completionTokens: 0, cachedTokens: Math.ceil((question.length + hit.answer.length) / 3), latencyMs: 0, httpStatus: 200 });
         return res.status(200).json({ reply: hit.answer, sig: sign(hit.answer), cid: signCid(hit.key), cached: hit.via || true, lead: offerLead(hit.answer) });
       }
@@ -508,7 +508,7 @@ module.exports = async (req, res) => {
 
     // ─── گزارش: پاسخ از کجا آمد ───
     await report.record(kv, {
-      info, chunks: r0.ids || [],
+      info, chunks: r0.ids || [], reply,
       source: report.sourceOfReply(reply, (r0.ids && r0.ids.length) ? (r0.viaVector ? 'vector' : 'knowledge') : 'no_info', intent.mode),
     });
 

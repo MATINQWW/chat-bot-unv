@@ -133,6 +133,7 @@
 
   var state = {
     lang: savedLang,
+    tokenRange: 'all',
     view: 'dashboard',
     requestTab: 'questions',
     requestFilter: 'all',
@@ -160,7 +161,20 @@
   };
   var fmt = function (n) { return Number(n || 0).toLocaleString(L().locale); };
 
-  // تاریخ شمسی واقعی برای فارسی (بدون تقویم قمری!) و میلادی برای انگلیسی/عربی
+  // تاریخ استاندارد و یکپارچه در هر ۳ زبان (بدون جابه‌جایی روز/ماه و بدون تقویم قمری)
+  function dateParts(d, withTime) {
+    var locale = state.lang === 'fa'
+      ? 'fa-IR-u-ca-persian'
+      : (state.lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB-u-ca-gregory');
+    var opts = withTime
+      ? { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
+      : { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' };
+    var parts = new Intl.DateTimeFormat(locale, opts).formatToParts(d);
+    var m = {};
+    for (var i = 0; i < parts.length; i++) m[parts[i].type] = parts[i].value;
+    return m;
+  }
+
   function fmtDate(val, withTime) {
     if (!val) return '—';
     var d = typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val)
@@ -168,11 +182,11 @@
       : new Date(val);
     if (isNaN(d.getTime())) return String(val);
     try {
-      var locale = state.lang === 'fa' ? 'fa-IR-u-ca-persian' : (state.lang === 'ar' ? 'ar-EG-u-ca-gregory' : 'en-GB');
-      var opts = withTime
-        ? { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
-        : { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' };
-      return new Intl.DateTimeFormat(locale, opts).format(d);
+      var p = dateParts(d, withTime);
+      var sep = state.lang === 'en' ? '-' : '/';
+      var base = (p.year || '') + sep + (p.month || '') + sep + (p.day || '');
+      if (withTime && p.hour != null && p.minute != null) return base + ' ' + p.hour + ':' + p.minute;
+      return base;
     } catch (_) {
       return String(val);
     }
@@ -183,8 +197,9 @@
     var d = new Date(ymd + 'T12:00:00Z');
     if (isNaN(d.getTime())) return String(ymd).slice(5);
     try {
-      var locale = state.lang === 'fa' ? 'fa-IR-u-ca-persian' : (state.lang === 'ar' ? 'ar-EG-u-ca-gregory' : 'en-US');
-      return new Intl.DateTimeFormat(locale, { timeZone: 'Asia/Tehran', month: '2-digit', day: '2-digit' }).format(d);
+      var p = dateParts(d, false);
+      var sep = state.lang === 'en' ? '-' : '/';
+      return (p.month || '') + sep + (p.day || '');
     } catch (_) { return String(ymd).slice(5); }
   }
 
@@ -398,7 +413,7 @@
   async function loadData() {
     state.loading = true;
     try {
-      var r = await fetch('/api/admin-data', { credentials: 'same-origin', cache: 'no-store' });
+      var r = await fetch('/api/admin-data?tokenRange=' + encodeURIComponent(state.tokenRange || 'all'), { credentials: 'same-origin', cache: 'no-store' });
       if (r.status === 401) return showLogin('نشست شما معتبر نیست؛ دوباره وارد شوید.');
       if (r.status === 403) {
         var fj = await r.json().catch(function () { return {}; });
@@ -460,6 +475,11 @@
       download: '<path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/>',
       book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21zM4 5v16M8 7h8"/>',
       alert: '<path d="M12 3 2 20h20L12 3zm0 6v5m0 3h.01"/>',
+      up: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
+      down: '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>',
+      zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+      layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+      cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/>',
     };
     return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + (p[name] || p.chart) + '</svg>';
   }
@@ -525,7 +545,7 @@
     var reqDays = ((r && r.byDay) || []).filter(function (x) { return x && Number(x.total) > 0; }).slice(0, 14).reverse();
     var maxReq = Math.max.apply(null, reqDays.map(function (x) { return Number(x.total) || 0; }).concat([1]));
     var reqBars = reqDays.map(function (x) {
-      return '<div class="chart-col"><span class="bar" title="' + esc(fmtDate(x.date, false) + ': ' + fmt(x.total)) + '" style="height:' + Math.max(4, x.total / maxReq * 100) + '%"></span></div>';
+      return '<div class="chart-col"><span class="bar-val">' + fmt(x.total) + '</span><span class="bar" title="' + esc(fmtDate(x.date, false) + ': ' + fmt(x.total)) + '" style="height:' + Math.max(4, x.total / maxReq * 85) + '%"></span></div>';
     }).join('');
     var reqLabels = reqDays.map(function (x) { return '<span>' + esc(fmtShortDay(x.date)) + '</span>'; }).join('');
 
@@ -534,9 +554,9 @@
     return head(t.dashTitle, t.dashSub, '<button class="btn" type="button" data-action="refresh">' + icon('chart') + ' ' + t.refresh + '</button>') +
       '<div class="stats-grid">' +
         stat(t.totalReq, fmt(s.total), t.uniqQ + ': ' + fmt(s.distinctQuestions), icon('chart')) +
-        stat(t.tokIn, fmt(tok.input), t.tokTotal + ': ' + fmt(tok.used), '↑') +
-        stat(t.tokOut, fmt(tok.output), t.leadsLbl + ': ' + fmt(leads().length), '↓', 'green') +
-        stat(t.tokCache, fmt(tok.cached), tok.source === 'mysql' ? 'MySQL' : 'KV', '⚡', 'orange') +
+        stat(t.tokIn, fmt(tok.input), t.tokTotal + ': ' + fmt(tok.used), icon('up')) +
+        stat(t.tokOut, fmt(tok.output), t.leadsLbl + ': ' + fmt(leads().length), icon('down'), 'green') +
+        stat(t.tokCache, fmt(tok.cached), tok.source === 'mysql' ? 'MySQL' : 'KV', icon('zap'), 'orange') +
       '</div>' +
       '<div class="dashboard-grid">' +
         '<section class="panel"><div class="panel-head"><div><h2 class="panel-title">' + t.reqTrend + '</h2></div></div>' +
@@ -559,12 +579,14 @@
   function questionTable(list) {
     var t = L();
     if (!list.length) return empty();
-    return '<div class="table-wrap"><table><thead><tr><th>' + t.colQuestion + '</th><th>' + t.colCount + '</th><th>' + t.colSource + '</th><th>' + t.colLast + '</th></tr></thead><tbody>' +
+    return '<div class="table-wrap"><table><thead><tr><th>' + t.colQuestion + '</th><th>' + t.colCount + '</th><th>' + t.colSource + '</th><th>' + t.colLast + '</th><th>' + t.colActions + '</th></tr></thead><tbody>' +
       list.map(function (q) {
+        var hasRep = !!(q.lastReply && q.lastReply.trim());
         return '<tr><td class="primary-cell">' + esc(q.question || '—') + '</td>' +
           '<td class="ltr">' + fmt(q.count) + '</td>' +
           '<td><span class="source-tag">' + esc(srcLabel(q.mainSource)) + '</span></td>' +
-          '<td class="ltr">' + esc(fmtDate(q.lastAskedAt, true)) + '</td></tr>';
+          '<td class="ltr">' + esc(fmtDate(q.lastAskedAt, true)) + '</td>' +
+          '<td class="nowrap">' + (hasRep ? '<button class="btn btn-sm btn-soft" type="button" data-q-reply="' + esc(q.question || '') + '">' + (state.lang === 'en' ? 'View Reply' : (state.lang === 'ar' ? 'عرض الإجابة' : 'مشاهده پاسخ')) + '</button>' : '<span class="muted">—</span>') + '</td></tr>';
       }).join('') +
       '</tbody></table></div>';
   }
@@ -666,12 +688,22 @@
     var t = L();
     var tok = state.data.tokens || { input: 0, output: 0, cached: 0, used: 0, byDay: [], byProvider: [] };
     var provRows = tok.byProvider || [];
-    return head(t.tokTitle, t.tokSub, '<button class="btn" type="button" data-action="refresh">' + icon('chart') + ' ' + t.refresh + '</button>') +
+    var ranges = [
+      ['all', state.lang === 'en' ? 'All Time' : (state.lang === 'ar' ? 'الكل' : 'کل')],
+      ['year', state.lang === 'en' ? '1 Year' : (state.lang === 'ar' ? 'سنة' : 'یک سال')],
+      ['month', state.lang === 'en' ? '1 Month' : (state.lang === 'ar' ? 'شهر' : 'یک ماه')],
+      ['week', state.lang === 'en' ? '1 Week' : (state.lang === 'ar' ? 'أسبوع' : 'یک هفته')],
+      ['today', state.lang === 'en' ? 'Today' : (state.lang === 'ar' ? 'اليوم' : 'امروز')],
+    ];
+    var rangeBar = '<div class="range-pills">' + ranges.map(function (rg) {
+      return '<button class="category-pill ' + (state.tokenRange === rg[0] ? 'active' : '') + '" type="button" data-token-range="' + rg[0] + '">' + rg[1] + '</button>';
+    }).join('') + '</div>';
+    return head(t.tokTitle, t.tokSub, rangeBar + ' <button class="btn" type="button" data-action="refresh">' + icon('chart') + ' ' + t.refresh + '</button>') +
       '<div class="stats-grid">' +
-        stat(t.tokIn, fmt(tok.input), 'Prompt Tokens', '↑') +
-        stat(t.tokOut, fmt(tok.output), 'Completion Tokens', '↓', 'green') +
-        stat(t.tokCache, fmt(tok.cached), 'FAQ / Memory / Cache', '⚡', 'orange') +
-        stat(t.tokTotal, fmt(tok.used), tok.source === 'mysql' ? 'MySQL Telemetry' : 'KV Stats', '◉') +
+        stat(t.tokIn, fmt(tok.input), 'Prompt Tokens', icon('up')) +
+        stat(t.tokOut, fmt(tok.output), 'Completion Tokens', icon('down'), 'green') +
+        stat(t.tokCache, fmt(tok.cached), 'FAQ / Memory / Cache', icon('zap'), 'orange') +
+        stat(t.tokTotal, fmt(tok.used), tok.source === 'mysql' ? 'MySQL Telemetry' : 'KV Stats', icon('cpu')) +
       '</div>' +
       '<section class="panel" style="margin-bottom:16px"><div class="panel-head"><h2 class="panel-title">' + t.tokTrend + '</h2></div>' +
         tokenTrendHTML(tok.byDay) +
@@ -738,7 +770,7 @@
     ) +
       '<div class="stats-grid">' +
         stat(t.knowTitle, fmt(k.length), t.items, icon('book')) +
-        stat(t.colCat, fmt(presentTypes.length), orderedTypes.map(catLabel).slice(0, 3).join(' · '), '▤', 'green') +
+        stat(t.colCat, fmt(presentTypes.length), orderedTypes.map(catLabel).slice(0, 3).join(' · '), icon('layers'), 'green') +
       '</div>' +
       '<div class="filters">' +
         '<input class="search-control" id="knowledgeSearch" placeholder="' + esc(t.searchKnow) + '" value="' + esc(state.knowledgeSearch) + '">' +
@@ -857,16 +889,10 @@
   function adminForm(item) {
     var t = L();
     var edit = !!item;
-    var dbMode = !!caps().dbMode;
     var views = ['dashboard', 'requests', 'tokens', 'knowledge', 'audit', 'settings'];
-    var roleField = dbMode
-      ? '<div class="form-field full"><label for="adminRole">' + t.colRole + '</label><select class="select-control" id="adminRole">' +
-          ['admin', 'knowledge_editor', 'counselor', 'read_only'].map(function (rc) {
-            return '<option value="' + rc + '" ' + ((item && item.roleCode || 'admin') === rc ? 'selected' : '') + '>' + esc(t.roles[rc]) + '</option>';
-          }).join('') + '</select></div>'
-      : '<div class="form-field full"><label>' + t.colPerms + '</label>' + views.map(function (v) {
-          return '<label class="check-row"><input type="checkbox" name="adminView" value="' + v + '" ' + ((item && item.views || ['dashboard']).indexOf(v) >= 0 ? 'checked' : '') + '> ' + esc(t.views[v]) + '</label>';
-        }).join('') + '</div>';
+    var roleField = '<div class="form-field full"><label>' + t.colPerms + '</label>' + views.map(function (v) {
+      return '<label class="check-row"><input type="checkbox" name="adminView" value="' + v + '" ' + ((item && item.views || ['dashboard']).indexOf(v) >= 0 ? 'checked' : '') + '> ' + esc(t.views[v]) + '</label>';
+    }).join('') + '</div>';
 
     var body = '<div class="form-grid">' +
       '<div class="form-field"><label for="adminName">' + t.colName + '</label><input class="input-control" id="adminName" value="' + esc(item && item.name || '') + '" required></div>' +
@@ -887,10 +913,8 @@
   async function saveAdmin() {
     var b = $('#adminSave');
     var mode = b.getAttribute('data-mode');
-    var dbMode = !!caps().dbMode;
-    var views = dbMode ? ['dashboard', 'requests', 'tokens', 'knowledge'] : $$('input[name="adminView"]:checked').map(function (x) { return x.value; });
+    var views = $$('input[name="adminView"]:checked').map(function (x) { return x.value; });
     var payload = { name: $('#adminName').value.trim(), views: views };
-    if (dbMode && $('#adminRole')) payload.roleCode = $('#adminRole').value;
     if (mode === 'create') {
       payload.email = $('#adminEmail').value.trim().toLowerCase();
       payload.password = $('#adminPassword').value;
@@ -899,7 +923,7 @@
       payload.password = $('#adminPassword').value;
       payload.active = $('#adminActive').checked;
     }
-    if (!payload.name || (!dbMode && !views.length) || (mode === 'create' && (!payload.email || payload.password.length < 12)) || (payload.password && payload.password.length < 12)) {
+    if (!payload.name || !views.length || (mode === 'create' && (!payload.email || payload.password.length < 12)) || (payload.password && payload.password.length < 12)) {
       return toast('اطلاعات معتبر (و رمز حداقل ۱۲ نویسه) وارد کنید.');
     }
     b.disabled = true;
@@ -1057,6 +1081,22 @@
     }
     var reqTab = e.target.closest('[data-req-tab]');
     if (reqTab) { state.requestTab = reqTab.getAttribute('data-req-tab'); render(); return; }
+    var tokRg = e.target.closest('[data-token-range]');
+    if (tokRg) { state.tokenRange = tokRg.getAttribute('data-token-range'); loadData(); return; }
+    var qRep = e.target.closest('[data-q-reply]');
+    if (qRep) {
+      var qText = qRep.getAttribute('data-q-reply');
+      var qItem = questions().find(function (x) { return (x.question || '') === qText; });
+      if (qItem) {
+        var t2 = L();
+        openModal(
+          t2.colQuestion,
+          '<div class="detail-box"><span>' + t2.colQuestion + '</span><strong>' + esc(qItem.question) + '</strong></div><div class="detail-text">' + esc(qItem.lastReply || '—') + '</div>',
+          '<button class="btn" type="button" data-close-modal>' + t2.btnClose + '</button>'
+        );
+      }
+      return;
+    }
     var audTab = e.target.closest('[data-audit-tab]');
     if (audTab) { state.auditTab = audTab.getAttribute('data-audit-tab'); state.auditPage = 1; render(); return; }
 

@@ -107,17 +107,17 @@ function createHandler(deps = {}) {
       }
 
       if (allowed.has('tokens')) {
-        let tok = { input: 0, output: 0, cached: 0, used: 0, saved: 0, byDay: [], byProvider: [], source: 'kv' };
-        const r = await store.exec([['HGETALL', 'stats']]).catch(() => null);
-        const a = (r && r[0]) || [];
-        const stats = {};
-        for (let i = 0; i < a.length; i += 2) stats[a[i]] = Number(a[i + 1]) || 0;
-        tok.input = stats.tokens_input || 0;
-        tok.output = stats.tokens_output || 0;
-        tok.cached = stats.tokens_cached || 0;
-        tok.used = stats.tokens_used || (tok.input + tok.output);
-        tok.saved = stats.tokens_saved || tok.cached;
+        const qs = (() => { try { return new URL(req.url || '/', 'http://x').searchParams; } catch { return new URLSearchParams(); } })();
+        const rangeParam = String(qs.get('tokenRange') || 'all');
+        const tokenRange = ['all', 'year', 'month', 'week', 'today'].includes(rangeParam) ? rangeParam : 'all';
+        const whereRange = tokenRange === 'today' ? 'WHERE created_at >= CURDATE()'
+          : tokenRange === 'week' ? 'WHERE created_at >= DATE_SUB(NOW(3), INTERVAL 7 DAY)'
+          : tokenRange === 'month' ? 'WHERE created_at >= DATE_SUB(NOW(3), INTERVAL 30 DAY)'
+          : tokenRange === 'year' ? 'WHERE created_at >= DATE_SUB(NOW(3), INTERVAL 365 DAY)'
+          : '';
+        const dayLimit = tokenRange === 'today' ? 1 : tokenRange === 'week' ? 7 : 30;
 
+        let tok = { range: tokenRange, input: 0, output: 0, cached: 0, used: 0, saved: 0, calls: 0, byDay: [], byProvider: [], source: dbEnabled ? 'mysql' : 'kv' };
         if (dbEnabled) {
           try {
             const db = dbMod.getPool();
@@ -126,7 +126,7 @@ function createHandler(deps = {}) {
               [[totRow]] = await db.query(
                 `SELECT COALESCE(SUM(prompt_tokens),0) AS inp, COALESCE(SUM(completion_tokens),0) AS outp,
                         COALESCE(SUM(cached_tokens),0) AS cached, COUNT(*) AS calls
-                   FROM llm_provider_usage`
+                   FROM llm_provider_usage ${whereRange}`
               );
               [dayRows] = await db.query(
                 `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS date,
@@ -134,10 +134,10 @@ function createHandler(deps = {}) {
                         COALESCE(SUM(completion_tokens),0) AS output,
                         COALESCE(SUM(cached_tokens),0) AS cached,
                         COUNT(*) AS calls
-                   FROM llm_provider_usage
+                   FROM llm_provider_usage ${whereRange}
                   GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d')
                  HAVING (input + output + cached) > 0
-                  ORDER BY date DESC LIMIT 14`
+                  ORDER BY date DESC LIMIT ${dayLimit}`
               );
               [provRows] = await db.query(
                 `SELECT provider, model, COUNT(*) AS calls,
@@ -145,16 +145,15 @@ function createHandler(deps = {}) {
                         COALESCE(SUM(completion_tokens),0) AS output,
                         COALESCE(SUM(cached_tokens),0) AS cached,
                         ROUND(AVG(latency_ms)) AS avgLatencyMs
-                   FROM llm_provider_usage
+                   FROM llm_provider_usage ${whereRange}
                   GROUP BY provider, model
                   ORDER BY (input + output + cached) DESC LIMIT 20`
               );
             } catch {
-              // سازگار با دیتابیسی که هنوز ستون cached_tokens ندارد
               [[totRow]] = await db.query(
                 `SELECT COALESCE(SUM(prompt_tokens),0) AS inp, COALESCE(SUM(completion_tokens),0) AS outp,
                         0 AS cached, COUNT(*) AS calls
-                   FROM llm_provider_usage`
+                   FROM llm_provider_usage ${whereRange}`
               );
               [dayRows] = await db.query(
                 `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS date,
@@ -162,10 +161,10 @@ function createHandler(deps = {}) {
                         COALESCE(SUM(completion_tokens),0) AS output,
                         0 AS cached,
                         COUNT(*) AS calls
-                   FROM llm_provider_usage
+                   FROM llm_provider_usage ${whereRange}
                   GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d')
                  HAVING (input + output) > 0
-                  ORDER BY date DESC LIMIT 14`
+                  ORDER BY date DESC LIMIT ${dayLimit}`
               );
               [provRows] = await db.query(
                 `SELECT provider, model, COUNT(*) AS calls,
@@ -173,37 +172,45 @@ function createHandler(deps = {}) {
                         COALESCE(SUM(completion_tokens),0) AS output,
                         0 AS cached,
                         ROUND(AVG(latency_ms)) AS avgLatencyMs
-                   FROM llm_provider_usage
+                   FROM llm_provider_usage ${whereRange}
                   GROUP BY provider, model
                   ORDER BY (input + output) DESC LIMIT 20`
               );
             }
-            if (Number(totRow.calls) > 0) {
-              tok.source = 'mysql';
-              tok.input = Number(totRow.inp) || 0;
-              tok.output = Number(totRow.outp) || 0;
-              tok.cached = Number(totRow.cached) || 0;
-              tok.used = tok.input + tok.output;
-              tok.saved = Math.max(tok.saved, tok.cached);
-              tok.byDay = dayRows.map(d => ({
-                date: d.date,
-                input: Number(d.input) || 0,
-                output: Number(d.output) || 0,
-                cached: Number(d.cached) || 0,
-                total: (Number(d.input) || 0) + (Number(d.output) || 0) + (Number(d.cached) || 0),
-                calls: Number(d.calls) || 0,
-              }));
-              tok.byProvider = provRows.map(p => ({
-                provider: p.provider,
-                model: p.model,
-                calls: Number(p.calls) || 0,
-                input: Number(p.input) || 0,
-                output: Number(p.output) || 0,
-                cached: Number(p.cached) || 0,
-                avgLatencyMs: Number(p.avgLatencyMs) || 0,
-              }));
-            }
-          } catch { /* fallback to kv stats */ }
+            tok.input = Number(totRow.inp) || 0;
+            tok.output = Number(totRow.outp) || 0;
+            tok.cached = Number(totRow.cached) || 0;
+            tok.calls = Number(totRow.calls) || 0;
+            tok.used = tok.input + tok.output;
+            tok.saved = tok.cached;
+            tok.byDay = dayRows.map(d => ({
+              date: d.date,
+              input: Number(d.input) || 0,
+              output: Number(d.output) || 0,
+              cached: Number(d.cached) || 0,
+              total: (Number(d.input) || 0) + (Number(d.output) || 0) + (Number(d.cached) || 0),
+              calls: Number(d.calls) || 0,
+            }));
+            tok.byProvider = provRows.map(p => ({
+              provider: p.provider,
+              model: p.model,
+              calls: Number(p.calls) || 0,
+              input: Number(p.input) || 0,
+              output: Number(p.output) || 0,
+              cached: Number(p.cached) || 0,
+              avgLatencyMs: Number(p.avgLatencyMs) || 0,
+            }));
+          } catch { /* clean zeros */ }
+        } else {
+          const r = await store.exec([['HGETALL', 'stats']]).catch(() => null);
+          const a = (r && r[0]) || [];
+          const stats = {};
+          for (let i = 0; i < a.length; i += 2) stats[a[i]] = Number(a[i + 1]) || 0;
+          tok.input = stats.tokens_input || 0;
+          tok.output = stats.tokens_output || 0;
+          tok.cached = stats.tokens_cached || 0;
+          tok.used = stats.tokens_used || (tok.input + tok.output);
+          tok.saved = stats.tokens_saved || tok.cached;
         }
         out.tokens = tok;
       }

@@ -255,7 +255,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .panel-subtitle { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
 .chart-area {
-  height: 205px; display: flex; align-items: flex-end; gap: 10px;
+  height: 215px; display: flex; align-items: flex-end; direction: ltr; gap: 10px;
   padding: 16px 8px 2px; border-bottom: 1px solid var(--border); position: relative;
 }
 .chart-area:before, .chart-area:after { content: ""; position: absolute; left: 0; right: 0; border-top: 1px dashed var(--border); }
@@ -457,14 +457,18 @@ html[dir="ltr"] .toast-root { left: auto; right: 20px; }
   background: var(--bg); color: var(--fg); padding: 0 8px; font-size: 12px; font-weight: 700;
 }
 .login-brand .lang-select { margin-inline-start: auto; }
-.pw-wrap { position: relative; display: flex; align-items: center; width: 100%; }
-.pw-wrap input { width: 100%; padding-inline-end: 42px !important; }
+.pw-wrap { position: relative; display: flex; align-items: center; width: 100%; direction: ltr; }
+.pw-wrap input { width: 100%; direction: ltr; text-align: left; padding-right: 44px !important; padding-left: 12px !important; }
+.pw-wrap input::-ms-reveal, .pw-wrap input::-ms-clear { display: none; }
 .pw-eye {
-  position: absolute; inset-inline-end: 8px; border: 0; background: transparent;
-  color: var(--muted); width: 32px; height: 32px; border-radius: 8px;
-  display: grid; place-items: center; padding: 0;
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  border: 0; background: transparent; color: var(--muted);
+  width: 32px; height: 32px; border-radius: 8px;
+  display: grid; place-items: center; padding: 0; z-index: 2;
 }
 .pw-eye:hover { background: var(--surface2); color: var(--fg); }
+.nav-icon { display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none; }
+.nav-icon svg, .icon-button svg, .security-icon svg, .stat-icon svg { width: 18px; height: 18px; display: block; }
 .bar-group { display: flex; align-items: flex-end; gap: 3px; height: 100%; }
 .bar.in { background: var(--primary); }
 .bar.out { background: var(--success); }
@@ -472,3 +476,5 @@ html[dir="ltr"] .toast-root { left: auto; right: 20px; }
 .chart-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
 .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .chart-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+.bar-val{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1}.range-pills{display:flex;gap:6px;flex-wrap:wrap}
