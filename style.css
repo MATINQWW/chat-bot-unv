@@ -1614,4 +1614,4 @@ body:has(#loader:not(.hide)) .owl *{ animation-play-state:paused !important; }
 .guest-card[hidden]{ display:none; }
 .guest-avatar{ font-weight:800; font-size:.95rem; line-height:1; }
 
-.pw-wrap{position:relative;display:flex;align-items:center;width:100%}.pw-wrap input{width:100%;padding-inline-end:42px}.pw-eye{position:absolute;inset-inline-end:8px;background:transparent;border:0;color:var(--muted,#777);padding:6px;display:grid;place-items:center;cursor:pointer;border-radius:8px}.pw-eye:hover{color:var(--fg,#222)}
+.pw-wrap{position:relative;display:flex;align-items:center;width:100%;direction:ltr}.pw-wrap input{width:100%;direction:ltr;text-align:left;padding-right:44px!important;padding-left:12px!important}.pw-wrap input::-ms-reveal,.pw-wrap input::-ms-clear{display:none}.pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:transparent;border:0;color:var(--muted,#777);width:32px;height:32px;padding:0;display:grid;place-items:center;cursor:pointer;border-radius:8px;z-index:2}.pw-eye:hover{background:rgba(128,128,128,.12);color:var(--fg,#222)}
