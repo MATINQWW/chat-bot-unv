@@ -44,6 +44,15 @@ module.exports = {
     breakMs: 60000,          // مدت کنار گذاشتن سرویسی که پشت سر هم خطا داده
   },
 
+  // ─── سهمیه و محدودیت استفاده از API (۱۰۰۰ کاربر × ۲۰ پیام روزانه) ───
+  limits: {
+    perUserPerMinute: Number(process.env.CHAT_USER_MIN_LIMIT) || 8,
+    perUserPerDay: Number(process.env.CHAT_USER_DAILY_LIMIT) || 20,              // هر کاربر ۲۰ پیام در روز
+    maxUsersPerDay: 1000,                                                        // ظرفیت ۱۰۰۰ کاربر روزانه
+    globalDailyMessages: Number(process.env.CHAT_GLOBAL_DAILY_LIMIT) || 20000,   // ۱۰۰۰ × ۲۰ = ۲۰٬۰۰۰ پیام روزانه
+    globalDailyTokens: Number(process.env.CHAT_GLOBAL_DAILY_TOKENS) || 20000000, // سقف توکن روزانه سراسری (ضد تخلیه بودجه)
+  },
+
   // ─── جست‌وجوی دانش ───
   search: {
     faqSim: 0.6,             // حداقل شباهت برای پاسخ مستقیم سؤال‌های آماده (۰ تا ۱)
@@ -58,7 +67,7 @@ module.exports = {
 
   // ─── حافظهٔ یادگیری (پرسش‌های تکراری بدون مدل) ───
   learn: {
-    minAskers: 2,            // چند کاربر مستقل یک سؤال را بپرسند تا پاسخ ذخیره شود
+    minAskers: 5,            // حداقل ۵ کاربر مستقل یک سؤال را بپرسند تا پاسخ ذخیره شود (ضد مسموم‌سازی کش)
     maxEntries: 300,
     sim: 0.75,
   },
