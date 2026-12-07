@@ -1,6 +1,9 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { promisify } = require('node:util');
+const scryptAsync = promisify(crypto.scrypt);
+const FALLBACK_PEPPER = crypto.randomBytes(16).toString('hex');
 const { createKV } = require('../lib/kv');
 const defaultStore = createKV();
 
@@ -34,14 +37,14 @@ function parseCookies(header) {
   return out;
 }
 
-function passwordMatches(password, encoded) {
+async function passwordMatches(password, encoded) {
   if (typeof password !== 'string' || typeof encoded !== 'string') return false;
   const m = /^scrypt\$([a-f0-9]{32})\$([a-f0-9]{128})$/i.exec(encoded);
   if (!m) return false;
   try {
     const salt = Buffer.from(m[1], 'hex');
     const expected = Buffer.from(m[2], 'hex');
-    const actual = crypto.scryptSync(password, salt, expected.length);
+    const actual = await scryptAsync(password, salt, expected.length);
     return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
   } catch { return false; }
 }
@@ -88,7 +91,7 @@ function readToken(req) {
 
 function ipHash(req) {
   const remote = require('../lib/common').ipOf(req);
-  const pepper = process.env.CHAT_SIGNING_SECRET || process.env.KV_REST_API_TOKEN || 'nooka-admin-ip-v1';
+  const pepper = process.env.CHAT_SIGNING_SECRET || process.env.KV_REST_API_TOKEN || FALLBACK_PEPPER;
   return crypto.createHmac('sha256', pepper).update(remote).digest('hex').slice(0, 24);
 }
 
@@ -248,7 +251,7 @@ function createHandler(deps = {}) {
     }
 
     const account = accounts.find(a => a.email === email);
-    const passwordOk = passwordMatches(password, account ? account.passwordHash : DUMMY_PASSWORD_HASH);
+    const passwordOk = await passwordMatches(password, account ? account.passwordHash : DUMMY_PASSWORD_HASH);
     if (!account || !passwordOk) {
       const logged = await auditRecord(store, 'admin.login.failed', req, email, account && account.role, hashIp);
       if (!logged) return res.status(503).json({ error: 'audit_store_unavailable' });

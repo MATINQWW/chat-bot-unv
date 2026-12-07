@@ -91,6 +91,7 @@ module.exports = async function adminKnowledge(req, res) {
     const ctx = await requireAdmin(req, res);
     if (!ctx) return;
     if (!ctx.can('knowledge.view')) return deny(res, ctx, 'knowledge.view', 'knowledge.view');
+    if (await require('../lib/common').rateLimited(req, 'admin-knowledge', 30, 300)) return res.status(429).json({ error: 'rate_limited' });
     try {
       const id = query(req).get('id');
       if (id) {
@@ -131,6 +132,7 @@ module.exports = async function adminKnowledge(req, res) {
   const perm = action === 'create' ? 'knowledge.create' : 'knowledge.edit';
   const auditCode = action === 'create' ? 'knowledge.create' : (action === 'delete' ? 'knowledge.delete' : 'knowledge.update');
   if (!ctx.can(perm)) return deny(res, ctx, auditCode, perm);
+  if (await require('../lib/common').rateLimited(req, 'admin-knowledge-write', 15, 120)) return res.status(429).json({ error: 'rate_limited' });
 
   const conn = await db.getConnection();
   try {

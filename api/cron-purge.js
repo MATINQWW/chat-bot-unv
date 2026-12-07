@@ -1,11 +1,19 @@
 'use strict';
+const crypto = require('node:crypto');
 const { getPool, enabled } = require('../lib/db');
+
+function safeEqual(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a || '')).digest();
+  const hb = crypto.createHash('sha256').update(String(b || '')).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
 module.exports = async function cronPurge(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'GET' && req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); return res.status(405).end(); }
   const secret = process.env.CRON_SECRET;
   const auth = (req.headers && req.headers.authorization) || '';
-  if (!secret || auth !== `Bearer ${secret}`) return res.status(401).json({ error: 'unauthorized' });
+  if (!secret || !safeEqual(auth, `Bearer ${secret}`)) return res.status(401).json({ error: 'unauthorized' });
   if (!enabled()) return res.status(200).json({ ok: true, skipped: 'no_db' });
   const db = getPool();
   try {

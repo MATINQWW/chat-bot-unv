@@ -10,6 +10,7 @@ module.exports = async function adminAudit(req, res) {
   const ctx = await requireAdmin(req, res);
   if (!ctx) return;
   if (!ctx.can('audit.view')) return deny(res, ctx, 'audit.view', 'audit.view');
+  if (await require('../lib/common').rateLimited(req, 'admin-audit', 30, 300)) return res.status(429).json({ error: 'rate_limited' });
   try {
     const q = query(req);
     const limit = Math.min(200, Math.max(1, parseInt(q.get('limit'), 10) || 100));

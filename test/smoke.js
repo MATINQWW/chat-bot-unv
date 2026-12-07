@@ -381,8 +381,9 @@ assert.strictEqual(intentPolicy.classifyQuestion('برای رشته حسابدا
   // ۱۲) کش معنایی: پس از یادگیری، سؤال هم‌معنی با کلمات دیگر بدون مدل پاسخ می‌گیرد
   process.env.UPSTASH_VECTOR_REST_URL = base + '/vec'; vector._reset(); semUpserts = []; semHit = null;
   const learnQ = 'ترمیم معدل در کدام ماه انجام میشه';
-  for (let i = 0; i < 2; i++) await call(chat, { body: { messages: [{ role: 'user', content: learnQ }] } });
-  assert.strictEqual(semUpserts.length, 1, 'پس از ۲ پرسندهٔ مستقل باید در کش معنایی ثبت شود');
+  const minAskers = require('../config').learn.minAskers || 5;
+  for (let i = 0; i < minAskers; i++) await call(chat, { body: { messages: [{ role: 'user', content: learnQ }] } });
+  assert.strictEqual(semUpserts.length, 1, `پس از ${minAskers} پرسندهٔ مستقل باید در کش معنایی ثبت شود`);
   const up = Array.isArray(semUpserts[0]) ? semUpserts[0][0] : semUpserts[0];
   assert.ok(up.metadata.key && up.metadata.ver && up.data);
   semHit = { id: up.id, score: 0.95, metadata: up.metadata };

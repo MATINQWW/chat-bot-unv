@@ -56,9 +56,9 @@ function invoke(handler, { method = 'GET', url = '/', body, cookie = '', origin 
     NOOKA_ADMIN_PASSWORD_HASH: makeHash('Legacy-Admin-Password-2026!'),
   };
   assert.equal(require('../api/admin-auth').configuredAccounts(env).length, 1, 'legacy environment Admin credentials are not accepted; Super Admin is the only bootstrap account');
-  assert.equal(passwordMatches(superPassword, env.NOOKA_SUPERADMIN_PASSWORD_HASH), true);
-  assert.equal(passwordMatches('wrong-password', env.NOOKA_SUPERADMIN_PASSWORD_HASH), false);
-  assert.equal(passwordMatches(superPassword, 'plaintext-password'), false);
+  assert.equal(await passwordMatches(superPassword, env.NOOKA_SUPERADMIN_PASSWORD_HASH), true);
+  assert.equal(await passwordMatches('wrong-password', env.NOOKA_SUPERADMIN_PASSWORD_HASH), false);
+  assert.equal(await passwordMatches(superPassword, 'plaintext-password'), false);
 
   const store = new FakeKV();
   store.exec([['HSET', 'nooka:admin:users', 'staff@nooka.test', JSON.stringify({ key: 'admin:test-staff', email: 'staff@nooka.test', name: 'ادمین پشتیبانی', passwordHash: makeHash(adminPassword), views: ['dashboard','requests'], active: true })]]);
